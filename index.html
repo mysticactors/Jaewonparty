@@ -2364,6 +2364,127 @@ var mirrorTex = (function(){
   g.userData.pick = 'mailbox';
 })();
 
+/* ══════════ 하금테(브로우라인) 안경 ══════════
+   위는 도톰한 블랙 뿔테(브로우라인), 아래 반 바퀴와 코 브릿지는 얇은 실버 메탈,
+   안경다리는 블랙, 렌즈는 옅은 푸른빛 유리. 지현님이 보낸
+   '프로젝트프로덕트 하금테 CL22 C1WG 블랙' 실물 디자인을 옮긴 것. */
+function barBetween(parent, ax,ay,az, bx,by,bz, w,h, mat){
+  var a = new T.Vector3(ax,ay,az), b = new T.Vector3(bx,by,bz);
+  var d = new T.Vector3().subVectors(b, a);
+  var len = d.length(); if (len < 1e-6) return null;
+  var m = new T.Mesh(GEO.box(w, h, len), mat);
+  m.position.copy(a).add(b).multiplyScalar(0.5);
+  m.quaternion.setFromUnitVectors(new T.Vector3(0,0,1), d.normalize());
+  parent.add(m); return m;
+}
+function browGlasses(o){
+  o = o || {};
+  var lw   = o.lw   || 0.056;                      /* 한쪽 렌즈 폭 */
+  var lh   = o.lh   || 0.046;                      /* 한쪽 렌즈 높이 */
+  var rc   = o.rc   || Math.min(lw, lh) * 0.24;    /* 렌즈 모서리 라운드 */
+  var gap  = o.gap  || 0.018;                      /* 코 브릿지 틈 */
+  var dep  = o.dep  || 0.0042;                     /* 테 두께(앞뒤) */
+  var bt   = o.brow || lh * 0.24;                  /* 블랙 윗테 띠 두께 */
+  var rt   = o.rim  || Math.max(0.0010, lh*0.038); /* 실버 하단 림 두께 */
+  var wrap = (o.wrap !== undefined) ? o.wrap : 0.26;  /* 렌즈가 얼굴을 감싸며 뒤로 도는 각 */
+  var armW = o.armW || 0.0022, armH = o.armH || 0.0024;
+  var drop = (o.drop !== undefined) ? o.drop : lh*0.26;  /* 바깥 모서리에서 블랙이 내려오는 길이 */
+
+  var black  = o.blackMat || new T.MeshStandardMaterial({color:0x101013, metalness:0.28, roughness:0.26, flatShading:true});
+  var silver = o.silverMat || new T.MeshStandardMaterial({color:0xeef1f5, metalness:0.66, roughness:0.26,
+                 emissive:0x363c43, emissiveIntensity:1.0});
+  var lens   = o.lensMat || new T.MeshPhysicalMaterial({color:0xd7e9fa, transparent:true, opacity:0.24,
+                 roughness:0.10, metalness:0.0, clearcoat:0.55, clearcoatRoughness:0.06,
+                 side:T.DoubleSide, depthWrite:false});
+
+  function rrShape(w,h,r){
+    var s = new T.Shape(), x = w/2, y = h/2;
+    r = Math.max(0.0006, Math.min(r, Math.min(x,y)*0.92));
+    s.moveTo(-x, -y+r);
+    s.lineTo(-x,  y-r);  s.quadraticCurveTo(-x,  y, -x+r,  y);
+    s.lineTo(x-r,  y);   s.quadraticCurveTo( x,  y,  x,    y-r);
+    s.lineTo(x,   -y+r); s.quadraticCurveTo( x, -y,  x-r, -y);
+    s.lineTo(-x+r, -y);  s.quadraticCurveTo(-x, -y, -x,   -y+r);
+    return s;
+  }
+  /* 테 띠 — 바깥 둘레와 안쪽 둘레를 같은 두께 t 로 이은 고리 조각.
+     안쪽(브릿지 쪽, -x)에서 yIn 높이, 바깥(힌지 쪽, +x)에서 yOut 높이까지만 두른다.
+     블랙 윗테는 안쪽에서 렌즈 윗변 바로 아래에서 끝나고, 바깥 모서리에서만 아래로 내려온다.
+     mirrorX = 좌안용 x 반전, flipY = 위 띠를 뒤집어 하단 실버 림으로. */
+  function bandShape(w,h,r,t,yIn,yOut,mirrorX,flipY){
+    var P = [], q = 8, i, a;
+    function push(x,y){ P.push([x,y]); }
+    function arc(cx,cy,rad,a0,a1){ for (i=0;i<=q;i++){ a = a0+(a1-a0)*i/q; push(cx+Math.cos(a)*rad, cy+Math.sin(a)*rad); } }
+    var ri = Math.max(0.00045, r-t);
+    push(-w/2, yIn); push(-w/2, h/2-r);
+    arc(-w/2+r, h/2-r, r, Math.PI, Math.PI/2);
+    push(w/2-r, h/2);
+    arc(w/2-r, h/2-r, r, Math.PI/2, 0);
+    push(w/2, yOut);
+    push(w/2-t, yOut); push(w/2-t, h/2-r);
+    arc(w/2-r, h/2-r, ri, 0, Math.PI/2);
+    push(-w/2+r, h/2-t);
+    arc(-w/2+r, h/2-r, ri, Math.PI/2, Math.PI);
+    push(-w/2+t, yIn);
+    if (flipY)   P = P.map(function(p){ return [p[0], -p[1]]; });
+    if (mirrorX) P = P.map(function(p){ return [-p[0], p[1]]; });
+    if (!!flipY !== !!mirrorX) P.reverse();      /* 홀수 번 반사하면 방향 유지 */
+    return new T.Shape(P.map(function(p){ return new T.Vector2(p[0], p[1]); }));
+  }
+  function bandMesh(w,h,r,t,yIn,yOut,mirrorX,flipY,mat,depth){
+    var dp = depth || dep;
+    var geo = new T.ExtrudeGeometry(bandShape(w,h,r,t,yIn,yOut,mirrorX,flipY), {
+      depth: dp, bevelEnabled: true, bevelThickness: dp*0.22,
+      bevelSize: Math.min(0.0008, t*0.40), bevelSegments: 1, curveSegments: 5
+    });
+    geo.translate(0, 0, -dp*0.5);       /* 앞면이 z≈0 에 오도록 */
+    var m = new T.Mesh(geo, mat); m.castShadow = true; return m;
+  }
+
+  var G = new T.Group();
+  var yBrowIn = lh/2 - rc;               /* 안쪽은 윗변 코너에서 바로 끝난다 */
+  for (var s=-1; s<=1; s+=2){
+    var mir = (s < 0);
+    var L = new T.Group();
+    L.position.set(s*(lw/2 + gap/2), 0, 0);
+    L.rotation.y = -s*wrap;                       /* 바깥 모서리가 얼굴 쪽으로 돌아간다 */
+    /* 옅은 유리 렌즈 — 얇은 판이라 옆에서 봐도 유리 두께가 보인다 */
+    var lgt = Math.max(0.0004, dep*0.52);
+    var lgeo = new T.ExtrudeGeometry(rrShape(lw-rt*1.6, lh-rt*1.6, rc-rt*0.8), {depth:lgt, bevelEnabled:false, curveSegments:6});
+    lgeo.translate(0, 0, -lgt*0.5 - dep*0.04);
+    var lm = new T.Mesh(lgeo, lens);
+    lm.castShadow = false; L.add(lm);
+    /* 실버 하금테 — 아래 반 바퀴에서 안쪽(브릿지)까지 올라오는 얇은 금속 림.
+       안쪽은 브릿지 높이까지, 바깥쪽은 블랙 윗테가 내려오는 지점까지 두른다. */
+    L.add(bandMesh(lw, lh, rc, rt, -lh*0.40, -drop+0.0016, mir, true, silver, dep*0.58));
+    /* 블랙 윗테 — 위와 바깥 모서리를 덮는 도톰한 뿔테 */
+    L.add(bandMesh(lw, lh, rc, bt, yBrowIn, -drop, mir, false, black));
+    /* 엔드피스 — 바깥 모서리 블랙 블록 + 실버 리벳 2개 */
+    var ex = s*(lw/2 + 0.0012), ey = -drop + bt*0.55;
+    var eb = new T.Mesh(GEO.box(0.0030, Math.max(bt*0.95, 0.0024), dep*1.14), black);
+    eb.position.set(ex, ey, 0); L.add(eb);
+    for (var k=-1; k<=1; k+=2){
+      var riv = new T.Mesh(GEO.cyl(0.00078, 0.00078, dep*0.36, 8), silver);
+      riv.rotation.x = Math.PI/2;
+      riv.position.set(ex + k*0.00095, ey - bt*0.18, dep*0.62);
+      L.add(riv);
+    }
+    G.add(L);
+  }
+  /* 실버 코 브릿지 */
+  var br = new T.Mesh(GEO.box(gap*1.30, Math.max(0.0020, lh*0.050), dep*0.86), silver);
+  br.position.set(0, lh*0.30, 0); G.add(br);
+  /* 블랙 안경다리 — 힌지에서 뒤·바깥으로 */
+  if (o.armTo !== false){
+    var at = o.armTo || {x: lw/2 + 0.010, y: -0.004, z: -0.070};
+    for (var s2=-1; s2<=1; s2+=2){
+      barBetween(G, s2*(gap/2 + lw - 0.0008), -drop + bt*0.55, -dep*0.10,
+                    s2*at.x, at.y, at.z, armW, armH, black);
+    }
+  }
+  return G;
+}
+
 /* ══════════ 순록 오브제 — 크리스마스 트리 옆 ══════════ */
 function makeReindeer(){
   var G = new T.Group();
@@ -2414,16 +2535,19 @@ function makeReindeer(){
   mesh(GEO.sph(0.021, 6), dark,  0.060, 0.030, 0.114, head);
   mesh(GEO.sph(0.008, 5), new T.MeshBasicMaterial({color:0xffffff}), -0.066, 0.038, 0.126, head);
   mesh(GEO.sph(0.008, 5), new T.MeshBasicMaterial({color:0xffffff}),  0.054, 0.038, 0.126, head);
-  /* 도톰한 다크브라운 뿔테안경 — 두 알 + 콧대 브릿지 + 양옆 다리 */
-  var frame = M('#2a1d14', {roughness:0.52, metalness:0.12});
-  [-1,1].forEach(function(sx){
-    var ring = new T.Mesh(new T.TorusGeometry(0.030, 0.0090, 6, 16), frame);
-    ring.position.set(sx*0.062, 0.031, 0.134); head.add(ring);
-    var arm = new T.Mesh(GEO.box(0.009, 0.010, 0.098), frame);   /* 안경다리 */
-    arm.position.set(sx*0.093, 0.034, 0.082); arm.rotation.y = -sx*0.30; head.add(arm);
+  /* 하금테 안경 — 블랙 윗뿔테 + 얇은 실버 하단 림 + 실버 브릿지 + 블랙 다리.
+     눈(앞면 z≈0.135)·주둥이·귀에 파묻히지 않도록 렌즈 앞면을 z≈0.1535 에 두고
+     양쪽 다리는 귀 앞에서 머리 옆면을 따라간다. */
+  var glasses = browGlasses({
+    lw: 0.060, lh: 0.052, rc: 0.0092, gap: 0.042, dep: 0.0046,
+    brow: 0.0110, rim: 0.0018, wrap: 0.44, drop: 0.0105,
+    armW: 0.0026, armH: 0.0028,
+    armTo: { x: 0.094, y: -0.012, z: -0.045 }
   });
-  var bridge = new T.Mesh(GEO.box(0.040, 0.010, 0.010), frame);  /* 콧대 */
-  bridge.position.set(0, 0.034, 0.136); head.add(bridge);
+  glasses.position.set(0, 0.0365, 0.1445);
+  glasses.rotation.x = -0.05;
+  head.add(glasses);
+  refs.reindeerGlasses = glasses;
   /* 귀 */
   var earL = mesh(GEO.sph(0.058, 7), furD, -0.108, 0.082, 0.006, head);
   earL.scale.set(0.52, 0.95, 0.72); earL.rotation.z = 0.50;
@@ -2625,13 +2749,18 @@ function makeTiger(){
       var lap = mesh(GEO.box(0.0075,0.052,0.004), M('#7a7267',{roughness:0.9}), sx, 0.170, 0.0425, G);
       lap.rotation.z = sx > 0 ? -0.17 : 0.17;
     });
-    /* 네모 안경 — 사각 프레임 + 옅은 렌즈 + 다리 */
-    [-0.0145, 0.0145].forEach(function(sx){
-      mesh(GEO.box(0.0218,0.0166,0.0022), M('#3e352e',{metalness:0.25,roughness:0.45}), sx, 0.248, 0.0378, G);
-      mesh(GEO.box(0.0154,0.0104,0.0022), M('#eaf1f3',{metalness:0.05,roughness:0.25}), sx, 0.248, 0.0384, G);
-      mesh(GEO.box(0.0017,0.0022,0.0115), M('#3e352e',{metalness:0.25,roughness:0.45}), sx*1.62, 0.2495, 0.0322, G);
+    /* 하금테 안경 — 블랙 윗뿔테 + 얇은 실버 하단 림 + 실버 브릿지.
+       얼굴(z 앞면 0.0403)·앞머리(0.0422)보다 앞에 두어 파묻히지 않게 한다. */
+    var sunGl = browGlasses({
+      lw: 0.0195, lh: 0.0185, rc: 0.0032, gap: 0.0040, dep: 0.0032,
+      brow: 0.0032, rim: 0.0009, wrap: 0.26, drop: 0.0032,
+      armW: 0.0015, armH: 0.0016,
+      armTo: { x: 0.0320, y: -0.0040, z: -0.0210 }
     });
-    mesh(GEO.box(0.0090,0.0020,0.0018), M('#3e352e'), 0, 0.2483, 0.0384, G);
+    sunGl.position.set(0, 0.2472, 0.0438);
+    sunGl.rotation.x = -0.05;
+    G.add(sunGl);
+    refs.sunrokGlasses = sunGl;
     head(G, '#4b3a30', 0.246);
     /* 노트를 두 손으로 */
     var nb = mesh(GEO.box(0.052,0.040,0.008), M('#fbf4e6',{roughness:0.9}), 0.004, 0.118, 0.046, G);
