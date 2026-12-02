@@ -1595,13 +1595,15 @@ var calendarTex = (function(){
   mesh(GEO.sph(0.050, 8), M('#e79a9a', {roughness:1}),  0.190, -0.030, 0.048, clk).scale.set(1, 0.78, 0.30);
   /* 6시 정각 — 분침은 12시, 시침은 6시(곧장 아래) 방향 */
   var handPivot = function(len, w, thick, ang, col){
-    var pv = new T.Group(); pv.position.set(0, 0, 0.062); pv.rotation.z = ang; clk.add(pv);
+    /* 바늘은 강아지 코(앞면 z≈0.089)보다 살짝 앞에 둔다 — 6시로 내려온 시침이
+       코에 가려 잘린 것처럼 보이지 않게, 얼굴 위에 바늘이 얹혀 보이도록 */
+    var pv = new T.Group(); pv.position.set(0, 0, 0.096); pv.rotation.z = ang; clk.add(pv);
     mesh(GEO.box(w, len, thick), M(col), 0, len/2 - 0.030, 0, pv);
     return pv;
   };
   handPivot(0.215, 0.020, 0.012, 0, '#3a2c22');                 /* 분침 → 12시 */
   handPivot(0.140, 0.026, 0.014, -Math.PI, '#3a2c22');          /* 시침 → 6시(180°) */
-  mesh(GEO.cyl(0.022, 0.022, 0.016, 10), M('#3a2c22'), 0, 0, 0.072, clk).rotation.x = Math.PI/2;
+  mesh(GEO.cyl(0.022, 0.022, 0.016, 10), M('#3a2c22'), 0, 0, 0.108, clk).rotation.x = Math.PI/2;
   [[0,0.28],[0.28,0],[-0.28,0],[0,-0.28]].forEach(function(p){
     mesh(GEO.sph(0.015,5), M('#8a6342'), p[0], p[1], 0.05, clk);
   });
