@@ -4002,11 +4002,11 @@ var FIT_PTS = (function(){
 var fitCam = null;
 function fitExtent(d){
   /* 패닝으로 시선을 옮겨도 기본 구도(프레임 맞춤)는 흔들리지 않도록, 크기 계산은
-     홈 중심 기준으로 한다 */
+     홈 중심·홈 각도 기준으로 한다 (회전 중 iOS 주소창 리사이즈로 base가 튀는 것 방지) */
   fitCam.position.set(
-    Math.sin(ctl.az)*Math.sin(ctl.pol)*d + HOME_TARGET.x,
-    Math.cos(ctl.pol)*d + HOME_TARGET.y,
-    Math.sin(ctl.pol)*Math.cos(ctl.az)*d + HOME_TARGET.z
+    Math.sin(HOME_AZ)*Math.sin(HOME_POL)*d + HOME_TARGET.x,
+    Math.cos(HOME_POL)*d + HOME_TARGET.y,
+    Math.sin(HOME_POL)*Math.cos(HOME_AZ)*d + HOME_TARGET.z
   );
   fitCam.lookAt(HOME_TARGET);
   fitCam.updateMatrixWorld(true);
@@ -4049,9 +4049,13 @@ function stageBox(){
   var h = stage.clientHeight || stage.offsetHeight || window.innerHeight || 1;
   return { w: Math.max(1, Math.round(w)), h: Math.max(1, Math.round(h)) };
 }
+var _lastResizeW = 0, _lastResizeH = 0, _lastResizeDpr = 0;
 function resize(){
   var b = stageBox();
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+  var dpr = Math.min(window.devicePixelRatio || 1, 2);
+  if (b.w === _lastResizeW && b.h === _lastResizeH && dpr === _lastResizeDpr) return;
+  _lastResizeW = b.w; _lastResizeH = b.h; _lastResizeDpr = dpr;
+  renderer.setPixelRatio(dpr);
   renderer.setSize(b.w, b.h, false);   /* CSS 크기는 그대로, 렌더 버퍼만 맞춘다 */
   camera.aspect = b.w / b.h;
   camera.updateProjectionMatrix();
@@ -5533,7 +5537,11 @@ canvas.addEventListener('pointerdown', function(ev){
   /* 인앱 브라우저·합성 이벤트에서 setPointerCapture 가 던지는 경우가 있어 터치 처리가
      통째로 죽지 않도록 감싼다 (없는 포인터 id → 예외) */
   try { canvas.setPointerCapture && canvas.setPointerCapture(ev.pointerId); } catch(e){}
-  pointers[ev.pointerId] = {x:ev.clientX, y:ev.clientY};
+  var nowTs = performance.now();
+  for (var pid in pointers){
+    if (nowTs - pointers[pid].t > 8000) delete pointers[pid];
+  }
+  pointers[ev.pointerId] = {x:ev.clientX, y:ev.clientY, t:nowTs};
   downPos = {x:ev.clientX, y:ev.clientY}; moved = 0;
   var n = Object.keys(pointers).length;
   if (n === 1){
@@ -5551,7 +5559,9 @@ canvas.addEventListener('pointerdown', function(ev){
   }
 });
 canvas.addEventListener('pointermove', function(ev){
-  if (pointers[ev.pointerId]) { pointers[ev.pointerId].x = ev.clientX; pointers[ev.pointerId].y = ev.clientY; }
+  if (!pointers[ev.pointerId]) return;
+  pointers[ev.pointerId].x = ev.clientX; pointers[ev.pointerId].y = ev.clientY;
+  pointers[ev.pointerId].t = performance.now();
   var n = Object.keys(pointers).length;
   if (dragMode === 'cam' && n === 1){
     /* iOS 사파리 터치 pointermove 는 movementX/Y 가 0 또는 undefined 로 오는 일이 잦다
@@ -5591,7 +5601,7 @@ canvas.addEventListener('pointermove', function(ev){
     /* 핀치 거리 변화로 줌, 두 손가락 중심점 이동으로 시선 이동(패닝)을 동시에.
        두 손가락은 ‘화면을 손으로 집어 옮기는’ 감각 — 가로·세로 모두 손가락을 따라
        내용이 움직인다(가로는 예전부터 그랬고, 세로만 반대로 가서 어긋나던 것을 맞춤). */
-    if (lastMid > 0) zoomAt(mx, my, ctl.tdist*(lastMid/d));   /* 두 손가락 중간점을 축으로 확대 */
+    if (d > 8 && lastMid > 8) zoomAt(mx, my, ctl.tdist*(lastMid/d));   /* 두 손가락 중간점을 축으로 확대 */
     if (midPrev.x !== null) panBy(mx - midPrev.x, my - midPrev.y);
     lastMid = d; midPrev.x = mx; midPrev.y = my;
     moved = 99;
@@ -5887,21 +5897,21 @@ var clock = 0, last = performance.now();
 function frame(now){
   var dt = Math.min(0.05, (now-last)/1000); last = now; clock += dt;
 
-  ctl.az   += (ctl.taz - ctl.az) * Math.min(1, dt*6);
-  ctl.pol  += (ctl.tpol - ctl.pol) * Math.min(1, dt*6);
-  ctl.dist += (ctl.tdist - ctl.dist) * Math.min(1, dt*6);
+  var camLerp = 1 - Math.exp(-8 * dt);
+  ctl.az   += (ctl.taz - ctl.az) * camLerp;
+  ctl.pol  += (ctl.tpol - ctl.pol) * camLerp;
+  ctl.dist += (ctl.tdist - ctl.dist) * camLerp;
   /* 줌아웃해서 전체를 보려 할 때는 옮겨 둔 시선 중심을 서서히 돌려 구도가 어긋나지 않게
-     한다 — 단 기본 구도보다 훨씬 멀어졌을 때(1.18배 이상)만, 그리고 아주 천천히.
-     확대해 놓은 시점을 줌아웃 한 번에 빼앗지 않도록 한다. */
+     한다 — 단 기본 구도보다 훨씬 멀어졌을 때(1.18배 이상), 그리고 손을 뗀 뒤에만. */
   var zoomOut = (ctl.tdist - ctl.base*1.18) / (ctl.base*0.32);
-  if (zoomOut > 0){
+  if (zoomOut > 0 && !dragMode){
     ctl.tgoal.lerp(HOME_TARGET, Math.min(1, dt*0.85*Math.min(1, zoomOut)));
   }
   /* 확대해서 넓게 돌다가 다시 멀어지면, 벽 바깥면이 시야를 가리지 않는 각도로 서서히 돌아온다 */
   var ar = azRange(ctl.tdist);
   if (ctl.taz < ar[0]) ctl.taz += (ar[0] - ctl.taz) * Math.min(1, dt*2.5);
   else if (ctl.taz > ar[1]) ctl.taz += (ar[1] - ctl.taz) * Math.min(1, dt*2.5);
-  ctl.target.lerp(ctl.tgoal, Math.min(1, dt*8));
+  ctl.target.lerp(ctl.tgoal, camLerp);
   A.applyCamera();
 
   A.anim(clock, dt);
